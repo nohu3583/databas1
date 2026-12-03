@@ -13,7 +13,7 @@
             "name": "Local MySQL",
             "group": "127.0.0.1",
             "username": "root",
-            "database": "Databasedesign"
+            "database": "group_project"
         }
     ]
 }

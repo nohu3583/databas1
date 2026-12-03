@@ -28,9 +28,20 @@ CREATE TABLE PRODUCT (
     Description VARCHAR(100) NOT NULL,
     Short_Description VARCHAR(100) NOT NULL,
     IsFeatured BOOLEAN NOT NULL,
-    DiscountPercent INT,
+    DiscountPercent INT NOT NULL DEFAULT 0,
     VatPercent INT NOT NULL,
     PriceExVat DECIMAL(10,2) NOT NULL,
+    CurrentRetailPrice DECIMAL(10,2)
+        GENERATED ALWAYS AS (
+            ROUND(
+                PriceExVat
+                * (1 + VatPercent / 100.0)
+                * (1 - DiscountPercent / 100.0),
+                2
+            )
+        ) VIRTUAL,
+    CHECK (DiscountPercent BETWEEN 0 AND 99),
+    CHECK (VatPercent IN (6, 12, 25)),
     DepartmentID INT NOT NULL,
 
     PRIMARY KEY (Product_ID),
