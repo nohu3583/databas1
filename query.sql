@@ -1,15 +1,15 @@
---Welcome text for the homepage
+-- Welcome text for the homepage
 SELECT ShortDescription
 FROM DEPARTMENT
-WHERE DepartmentID = 0;
+WHERE DepartmentID = 1;
 
---List of the top level departments with fields needed for the homepage
+-- List of the top level departments with fields needed for the homepage
 SELECT DepartmentID, Name, ShortDescription
 FROM DEPARTMENT
 WHERE ParentDepartmentID IS NULL
-  AND DepartmentID <> 0;
+AND DepartmentID <> 1;
 
---List of the featured products with fields needed for the homepage
+-- List of the featured products with fields needed for the homepage
 SELECT
     Product_ID,
     Title,
@@ -19,18 +19,20 @@ SELECT
 FROM PRODUCT 
 WHERE IsFeatured = TRUE;
 
---Given a product, list all keyword-related products
+-- Given a product, list all keyword-related products
+-- Use ? when using parametered statements for python code
 SELECT DISTINCT related.Product_ID, related.Title, related.Short_Description
 FROM TAGGEDWITH AS source_tag
 JOIN TAGGEDWITH AS related_tag
     ON related_tag.KeywordID = source_tag.KeywordID
 JOIN PRODUCT AS related
     ON related.Product_ID = related_tag.Product_ID
-WHERE source_tag.Product_ID = ?
+WHERE source_tag.Product_ID = 1
   AND related.Product_ID <> source_tag.Product_ID;
 
---Given a department, list of all its products (title, short description, current retail price) with their
---average rating
+-- Given a department, list of all its products (title, short description, current retail price) with their
+-- average rating
+-- Use ? when using parametered statements for python code
 SELECT
     p.Title,
     p.Short_Description,
@@ -41,9 +43,9 @@ SELECT
         WHERE r.Product_ID = p.Product_ID
     ) AS AvgRating
 FROM PRODUCT AS p
-WHERE p.DepartmentID = ?;
+WHERE p.DepartmentID = 4;
 
---List of all products on sale sorted by the discount percentage (starting with the biggest discount)
+-- List of all products on sale sorted by the discount percentage (starting with the biggest discount)
 SELECT
     Product_ID,
     Title,
@@ -53,7 +55,7 @@ FROM PRODUCT
 WHERE DiscountPercent > 0
 ORDER BY DiscountPercent DESC;
 
---List 10 best-selling products (in last 30 days)
+-- List 10 best-selling products (in last 30 days)
 WITH ProductSales AS (
     SELECT oi.Product_ID,
         SUM(oi.Quantity) AS UnitsSold
@@ -74,5 +76,5 @@ JOIN PRODUCT p
 ORDER BY ps.UnitsSold DESC
 LIMIT 10;
 
---Write an SQL query as complex as possible (but still doing something useful).
---Wont do right now
+-- Write an SQL query as complex as possible (but still doing something useful).
+-- Wont do right now

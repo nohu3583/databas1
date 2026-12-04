@@ -11,10 +11,8 @@ CREATE TABLE DEPARTMENT (
     Description TEXT NOT NULL,
     ShortDescription VARCHAR(255) NOT NULL,
     ParentDepartmentID INT NULL,
-
     PRIMARY KEY (DepartmentID),
     UNIQUE (Name),
-
     FOREIGN KEY (ParentDepartmentID)
         REFERENCES DEPARTMENT(DepartmentID)
 );
@@ -59,6 +57,7 @@ CREATE TABLE USER (
     Phone_Number VARCHAR(100) NOT NULL,
     Email VARCHAR(100) NOT NULL,
     Adress VARCHAR(100) NOT NULL,
+    Password VARCHAR(255) NOT NULL,
     Name VARCHAR(100) NOT NULL,
 
     PRIMARY KEY (UserID),
@@ -141,3 +140,10 @@ CREATE TABLE TAGGEDWITH (
     FOREIGN KEY (KeywordID)
         REFERENCES KEYWORD(KeywordID)
 );
+
+-- Indices
+CREATE INDEX idx_orders_orderdate
+    ON ORDERS (OrderDate);
+
+CREATE INDEX idx_review_product_rating
+    ON REVIEW (Product_ID, Rating);

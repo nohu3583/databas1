@@ -1,0 +1,164 @@
+QUERY INDEX PERFORMANCE REPORT
+
+Summary
+-------
+Two candidate queries and indexes were evaluated. The composite REVIEW
+index is selected by the optimizer and changes the average-rating plan from
+a full scan to an indexed, covering lookup. The ORDERS date index is present
+but is not selected for the sales query with this very small dataset. Its
+benefit for a larger, date-selective workload is plausible, but is not
+demonstrated by these EXPLAIN results.
+
+Comparison method
+-----------------
+The baseline plans were obtained with IGNORE INDEX hints for the two test
+indexes, so the comparison could be run without dropping indexes needed by
+foreign keys. The after plans used the same queries without those hints.
+The EXPLAIN tables below are the output collected from those runs.
+
+1. Average rating for products in a department
+-----------------------------------------------
+The query calculates an average review rating for each product in the
+Computers department:
+
+SELECT
+    p.Title,
+    p.Short_Description,
+    p.CurrentRetailPrice,
+    (
+        SELECT ROUND(AVG(r.Rating), 2)
+        FROM REVIEW AS r
+        WHERE r.Product_ID = p.Product_ID
+    ) AS AvgRating
+FROM PRODUCT AS p
+WHERE p.DepartmentID = (
+    SELECT DepartmentID FROM DEPARTMENT WHERE Name = 'Computers'
+);
+
+Index added:
+
+CREATE INDEX idx_review_product_rating
+    ON REVIEW (Product_ID, Rating);
+
+EXPLAIN baseline (test index ignored):
+
++----+--------------------+------------+------------+-------+---------------+--------------+---------+-------+------+----------+-------------+
+| id | select_type        | table      | partitions | type  | possible_keys | key          | key_len | ref   | rows | filtered | Extra       |
++----+--------------------+------------+------------+-------+---------------+--------------+---------+-------+------+----------+-------------+
+|  1 | PRIMARY            | p          | NULL       | ref   | DepartmentID  | DepartmentID | 4       | const |    2 |   100.00 | Using where |
+|  3 | SUBQUERY           | DEPARTMENT | NULL       | const | Name          | Name         | 402     | const |    1 |   100.00 | Using index |
+|  2 | DEPENDENT SUBQUERY | r          | NULL       | ALL   | NULL          | NULL         | NULL    | NULL  |    2 |    50.00 | Using where |
++----+--------------------+------------+------------+-------+---------------+--------------+---------+-------+------+----------+-------------+
+
+EXPLAIN after adding the index:
+
++----+--------------------+------------+------------+-------+---------------------------+---------------------------+---------+----------------------------+------+----------+-------------+
+| id | select_type        | table      | partitions | type  | possible_keys             | key                       | key_len | ref                        | rows | filtered | Extra       |
++----+--------------------+------------+------------+-------+---------------------------+---------------------------+---------+----------------------------+------+----------+-------------+
+|  1 | PRIMARY            | p          | NULL       | ref   | DepartmentID              | DepartmentID              | 4       | const                      |    2 |   100.00 | Using where |
+|  3 | SUBQUERY           | DEPARTMENT | NULL       | const | Name                      | Name                      | 402     | const                      |    1 |   100.00 | Using index |
+|  2 | DEPENDENT SUBQUERY | r          | NULL       | ref   | idx_review_product_rating | idx_review_product_rating | 4       | group_project.p.Product_ID |    2 |   100.00 | Using index |
++----+--------------------+------------+------------+-------+---------------------------+---------------------------+---------+----------------------------+------+----------+-------------+
+
+Analysis:
+Before the index, MySQL scanned REVIEW for each product (type=ALL). After
+the index was added, it used a ref lookup on Product_ID (type=ref). The
+index also contains Rating, so the AVG can be calculated from the index
+alone; Extra reports "Using index". This is a demonstrated improvement in
+the access plan. The DepartmentID index on PRODUCT was already present and
+used in both plans; it was not one of the new indexes.
+
+2. Best-selling products from the last 30 days
+-----------------------------------------------
+This query joins recent orders to their items, totals units by product,
+then returns the ten highest-selling products:
+
+WITH ProductSales AS (
+    SELECT
+        oi.Product_ID,
+        SUM(oi.Quantity) AS UnitsSold
+    FROM ORDERITEM AS oi
+    JOIN ORDERS AS o
+        ON o.OrderID = oi.OrderID
+    WHERE o.OrderDate >= CURDATE() - INTERVAL 30 DAY
+    GROUP BY oi.Product_ID
+)
+SELECT
+    p.Product_ID,
+    p.Title,
+    p.Short_Description,
+    ps.UnitsSold
+FROM ProductSales AS ps
+JOIN PRODUCT AS p
+    ON ps.Product_ID = p.Product_ID
+ORDER BY ps.UnitsSold DESC
+LIMIT 10;
+
+Index added:
+
+CREATE INDEX idx_orders_orderdate
+    ON ORDERS (OrderDate);
+
+EXPLAIN baseline (test index ignored):
+
++----+-------------+------------+------------+--------+--------------------+---------+---------+--------------------------+------+----------+-----------------+
+| id | select_type | table      | partitions | type   | possible_keys      | key     | key_len | ref                      | rows | filtered | Extra           |
++----+-------------+------------+------------+--------+--------------------+---------+---------+--------------------------+------+----------+-----------------+
+|  1 | PRIMARY     | <derived2> | NULL       | ALL    | NULL               | NULL    | NULL    | NULL                     |    2 |   100.00 | Using filesort  |
+|  1 | PRIMARY     | p          | NULL       | eq_ref | PRIMARY            | PRIMARY | 4       | ps.Product_ID            |    1 |   100.00 | NULL            |
+|  2 | DERIVED     | oi         | NULL       | ALL    | OrderID,Product_ID | NULL    | NULL    | NULL                     |    1 |   100.00 | Using temporary |
+|  2 | DERIVED     | o          | NULL       | eq_ref | PRIMARY            | PRIMARY | 4       | group_project.oi.OrderID |    1 |   100.00 | Using where     |
++----+-------------+------------+------------+--------+--------------------+---------+---------+--------------------------+------+----------+-----------------+
+
+EXPLAIN after adding the index:
+
++----+-------------+------------+------------+--------+------------------------------+---------+---------+--------------------------+------+----------+-----------------+
+| id | select_type | table      | partitions | type   | possible_keys                | key     | key_len | ref                      | rows | filtered | Extra           |
++----+-------------+------------+------------+--------+------------------------------+---------+---------+--------------------------+------+----------+-----------------+
+|  1 | PRIMARY     | <derived2> | NULL       | ALL    | NULL                         | NULL    | NULL    | NULL                     |    2 |   100.00 | Using filesort  |
+|  1 | PRIMARY     | p          | NULL       | eq_ref | PRIMARY                      | PRIMARY | 4       | ps.Product_ID            |    1 |   100.00 | NULL            |
+|  2 | DERIVED     | oi         | NULL       | ALL    | OrderID,Product_ID           | NULL    | NULL    | NULL                     |    1 |   100.00 | Using temporary |
+|  2 | DERIVED     | o          | NULL       | eq_ref | PRIMARY,idx_orders_orderdate | PRIMARY | 4       | group_project.oi.OrderID |    1 |   100.00 | Using where     |
++----+-------------+------------+------------+--------+------------------------------+---------+---------+--------------------------+------+----------+-----------------+
+
+Analysis:
+The new date index appears in possible_keys, meaning it is eligible, but
+the key column remains PRIMARY in both plans. MySQL starts from ORDERITEM
+and looks up each ORDERS row by OrderID, then checks the date. With only
+about one order and one order item, this primary-key lookup is estimated
+to be cheaper than starting with a date-range scan. Therefore, this test
+does not show a faster plan for the sales query. With many orders and a
+selective 30-day filter, the date index may help; test with representative
+data before claiming an improvement.
+
+Index type: B-Tree versus Hash
+------------------------------
+The indexes reported here use BTREE. A B-Tree keeps values ordered, so it
+can support equality lookups, range comparisons (such as > and BETWEEN),
+ordered scans, and leftmost prefixes of composite indexes. This suits the
+Product_ID lookup and the OrderDate range condition.
+
+A Hash index is designed for exact equality lookups. It does not support
+range scans or ordered output, and a composite Hash key generally requires
+the complete key. MySQL's MEMORY engine supports Hash indexes; InnoDB uses
+B-Tree indexes for ordinary indexes. Hash is therefore not a suitable
+replacement for these InnoDB indexes.
+
+Conclusion and limitations
+---------------------------
+The review index demonstrably improves the average-rating query plan.
+The order-date index was created, but EXPLAIN shows that it was not chosen
+for this tiny sales dataset. EXPLAIN reports optimizer estimates, not
+measured elapsed time. The estimates here (about one order and two reviews)
+are too small to establish real-world performance gains.
+
+References (consulted 2026-12-04)
+---------------------------------
+MySQL 8.0 Reference Manual, "Comparison of B-Tree and Hash Indexes":
+https://docs.oracle.com/cd/E17952_01/mysql-8.0-en/index-btree-hash.html
+
+MySQL 8.0 Reference Manual, "EXPLAIN Statement":
+https://docs.oracle.com/cd/E17952_01/mysql-8.0-en/explain.html
+
+MySQL 8.0 Reference Manual, "Clustered and Secondary Indexes":
+https://docs.oracle.com/cd/E17952_01/mysql-8.0-en/innodb-index-types.html
