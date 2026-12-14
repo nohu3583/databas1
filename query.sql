@@ -21,7 +21,11 @@ WHERE IsFeatured = TRUE;
 
 -- Given a product, list all keyword-related products
 -- Use ? when using parametered statements for python code
-SELECT DISTINCT related.Product_ID, related.Title, related.Short_Description
+SELECT DISTINCT
+    related.Product_ID,
+    related.Title,
+    related.Short_Description,
+    related.CurrentRetailPrice
 FROM TAGGEDWITH AS source_tag
 JOIN TAGGEDWITH AS related_tag
     ON related_tag.KeywordID = source_tag.KeywordID

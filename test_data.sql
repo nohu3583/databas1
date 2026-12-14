@@ -82,7 +82,7 @@ FROM PRODUCT
 WHERE Title IN ('Wireless Mouse', 'Wireless Headphones', 'Portable Speaker');
 
 -- Fictional users and placeholder password hashes for sample data.
-INSERT INTO `USER`
+INSERT INTO `USER`  
     (PersonalNumber, NewsletterConsent, Phone_Number, Email, Adress, Password, Name)
 VALUES
     ('TEST-USER-001', TRUE, '0700000001', 'alice@example.com', 'Example Street 1',
